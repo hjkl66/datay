@@ -2,7 +2,7 @@
   <auth-layout wide>
     <header class="auth-header">
       <h1 id="register-title" class="auth-title" data-cy="registerTitle">创建账号</h1>
-      <p class="auth-subtitle">填写以下信息，创建您的 DataY 平台账号</p>
+      <p class="auth-subtitle">填写以下信息，创建您的 T-GIS ETL 平台账号</p>
     </header>
 
     <el-alert v-if="success" type="success" :closable="false" show-icon class="auth-alert" title="注册成功！请检查您的邮箱。" />

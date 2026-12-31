@@ -7,6 +7,7 @@
         class="tab-item"
         :class="{ 'tab-item--active': tab.name === activeName }"
         @click="handleTabClick(tab.name)"
+        @contextmenu.stop.prevent="handleTabContextMenu($event, tab)"
       >
         <span class="tab-item-title">{{ tab.title }}</span>
         <span v-if="tab.closable" class="tab-item-close" @click.stop="handleTabRemove(tab.name)">
@@ -25,6 +26,47 @@
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+
+    <!-- 页签右键菜单：行为与 VSCode 页签右键一致 -->
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.visible"
+        ref="contextMenuRef"
+        class="tab-context-menu"
+        :style="{ top: `${contextMenu.y}px`, left: `${contextMenu.x}px` }"
+        role="menu"
+        @contextmenu.prevent
+      >
+        <button
+          type="button"
+          class="tab-context-menu__item"
+          role="menuitem"
+          :disabled="!contextMenu.closable"
+          @click="handleContextCommand('close')"
+        >
+          关闭
+        </button>
+        <div class="tab-context-menu__divider" aria-hidden="true"></div>
+        <button
+          type="button"
+          class="tab-context-menu__item"
+          role="menuitem"
+          :disabled="!contextMenu.canCloseOthers"
+          @click="handleContextCommand('others')"
+        >
+          关闭其他
+        </button>
+        <button
+          type="button"
+          class="tab-context-menu__item"
+          role="menuitem"
+          :disabled="!contextMenu.canCloseAll"
+          @click="handleContextCommand('all')"
+        >
+          关闭全部
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -167,5 +209,53 @@
 .tab-actions-trigger:hover {
   color: #3b82f6;
   background: #eef4ff;
+}
+
+/* 页签右键菜单（Teleport 到 body，固定定位） */
+.tab-context-menu {
+  position: fixed;
+  z-index: 3000;
+  min-width: 148px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #e5e9f2;
+  border-radius: 8px;
+  box-shadow:
+    0 12px 32px rgb(15 29 69 / 14%),
+    0 2px 8px rgb(15 29 69 / 6%);
+}
+
+.tab-context-menu__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.tab-context-menu__item:hover:not(:disabled) {
+  color: #2563eb;
+  background: #eef4ff;
+}
+
+.tab-context-menu__item:disabled {
+  color: #b6c0cf;
+  cursor: not-allowed;
+}
+
+.tab-context-menu__divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: #eef1f6;
 }
 </style>

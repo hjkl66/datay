@@ -128,4 +128,22 @@ describe('JhiNavbar', () => {
 
     expect(jhiNavbar.activeDrawerGroup).toBe('数据模型');
   });
+
+  it('should provide an icon for every rail entry', () => {
+    store.setAuthentication({ login: 'test' });
+
+    expect(jhiNavbar.drawerNavEntries.length).toBeGreaterThan(0);
+    expect(jhiNavbar.drawerNavEntries.every(entry => !!entry.icon)).toBeTruthy();
+  });
+
+  it('should resolve the active rail group from the current route', async () => {
+    store.setAuthentication({ login: 'test' });
+    await router.push('/metric');
+
+    expect(jhiNavbar.activeRailRoute).toBe('/metric');
+    expect(jhiNavbar.activeRailGroup).toBe('数据模型');
+
+    await router.push('/etl-task/123');
+    expect(jhiNavbar.activeRailGroup).toBe('数据集成');
+  });
 });

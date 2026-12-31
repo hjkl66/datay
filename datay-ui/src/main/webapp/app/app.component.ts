@@ -73,6 +73,9 @@ export default defineComponent({
     // 嵌入模式：隐藏顶栏（导航 + 菜单页签），让页面在 iframe 中铺满。
     const isEmbedded = isEmbedMode();
 
+    // 桌面端左侧图标导航栏常驻（登录后、非嵌入模式），内容区需预留出图标栏宽度。
+    const showNavRail = computed(() => authenticated.value && !isEmbedded);
+
     // 把顶栏（导航 + 菜单页签）的实际高度写入 CSS 变量，供页面计算可视高度。
     const topbarRef = ref<HTMLElement | null>(null);
     let topbarObserver: ResizeObserver | undefined;
@@ -108,6 +111,7 @@ export default defineComponent({
       isTopLevelListPage,
       isAuthPage,
       isEmbedded,
+      showNavRail,
       topbarRef,
       tenantVersion,
       authenticated,

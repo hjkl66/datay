@@ -1,13 +1,13 @@
 <template>
   <auth-layout>
     <header class="login-card-header">
-      <h1 class="login-title" data-cy="loginTitle">登录 DataY</h1>
+      <h1 class="login-title" data-cy="loginTitle">登录 T-GIS ETL</h1>
       <p class="login-subtitle">使用您的平台账号，继续探索数据价值</p>
     </header>
 
     <login-form />
 
-    <p class="login-card-footer">© {{ year }} DataY · 轻量数据平台</p>
+    <p class="login-card-footer">© {{ year }} T-GIS ETL · 数据治理平台</p>
   </auth-layout>
 </template>
 

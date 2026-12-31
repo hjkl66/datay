@@ -1,7 +1,8 @@
 <template>
-  <nav data-cy="navbar" class="navbar navbar-expand-md navbar-dark jh-navbar">
+  <nav data-cy="navbar" class="navbar navbar-expand-md navbar-dark jh-navbar" :class="{ 'has-nav-rail': authenticated }">
     <el-button
       class="jh-nav-drawer-trigger"
+      :class="{ 'is-required': !authenticated }"
       text
       circle
       :aria-label="navDrawerVisible ? '关闭导航菜单' : '打开导航菜单'"
@@ -10,11 +11,11 @@
     >
       <font-awesome-icon icon="bars" />
     </el-button>
-    <router-link class="navbar-brand logo" to="/" aria-label="DataY 首页">
+    <router-link class="navbar-brand logo" to="/" aria-label="T-GIS ETL 首页">
       <img class="logo-mark" :src="logoUrl" alt="" width="32" height="32" />
       <span class="logo-text">
-        <span class="navbar-title">Data<span class="logo-y">Y</span></span>
-        <span class="logo-tagline">轻量数据平台</span>
+        <span class="navbar-title">T-GIS <span class="logo-y">ETL</span></span>
+        <span class="logo-tagline">数据治理平台</span>
       </span>
     </router-link>
 
@@ -338,6 +339,15 @@
     </div>
   </nav>
 
+  <!-- 左侧图标导航栏：桌面端常驻，默认只显示图标，鼠标移入展开文字与二级菜单。 -->
+  <jh-nav-rail
+    v-if="authenticated"
+    :entries="drawerNavEntries"
+    :active-label="activeRailGroup"
+    :active-route="activeRailRoute"
+    @select="handleDrawerSelect"
+  />
+
   <el-drawer
     v-model="navDrawerVisible"
     class="jh-nav-drawer"
@@ -351,8 +361,8 @@
       <div class="jh-nav-drawer__brand">
         <img class="logo-mark" :src="logoUrl" alt="" width="28" height="28" />
         <span class="jh-nav-drawer__brand-text">
-          <span class="jh-nav-drawer__title">Data<span class="logo-y">Y</span></span>
-          <span class="jh-nav-drawer__tagline">轻量数据平台</span>
+          <span class="jh-nav-drawer__title">T-GIS <span class="logo-y">ETL</span></span>
+          <span class="jh-nav-drawer__tagline">数据治理平台</span>
         </span>
       </div>
       <div class="jh-nav-drawer__columns">
@@ -427,7 +437,7 @@
   flex-wrap: nowrap;
   background:
     radial-gradient(1100px 130px at 10% -40%, rgba(92, 145, 255, 0.22), transparent 62%),
-    linear-gradient(100deg, #09162d 0%, #102248 52%, #132b59 100%);
+    linear-gradient(100deg, #182d57 0%, #16284d 52%, #132b59 100%);
   border-bottom: 1px solid rgba(126, 166, 255, 0.16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
@@ -442,6 +452,18 @@
 /* --------------------------------------------------------------------------
     Brand
     -------------------------------------------------------------------------- */
+/* 桌面端 logo 已移到左侧导航栏顶部，顶栏保留品牌文字与其拼接成一体；
+   文字起点与侧栏 logo 的间距（16px）与侧栏展开态一致，展开/收起无跳动 */
+@media screen and (min-width: 801px) {
+  .jh-navbar.has-nav-rail {
+    padding-left: 2px;
+  }
+
+  .jh-navbar.has-nav-rail .navbar-brand.logo .logo-mark {
+    display: none;
+  }
+}
+
 .navbar-brand.logo {
   display: flex;
   align-items: center;
@@ -449,7 +471,6 @@
   height: var(--jh-nav-height);
   margin: 0 24px 0 0;
   padding: 0 24px 0 0;
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .logo-mark {
@@ -474,6 +495,7 @@
   font-size: 19px;
   font-weight: 700;
   letter-spacing: 0.4px;
+  white-space: nowrap;
 }
 
 .logo-y {
@@ -657,15 +679,21 @@
 }
 
 /* --------------------------------------------------------------------------
-    Persistent drawer trigger (top-left)
-    -------------------------------------------------------------------------- */
+   Persistent drawer trigger
+   -------------------------------------------------------------------------- */
+/* 桌面端由左侧图标导航栏承担菜单入口，汉堡按钮只在小屏或未登录时显示。 */
 .jh-navbar .jh-nav-drawer-trigger {
+  display: none;
   flex: none;
   width: 34px;
   height: 34px;
   margin: 0 10px 0 0;
   color: rgba(224, 235, 255, 0.82);
   font-size: 16px;
+}
+
+.jh-navbar .jh-nav-drawer-trigger.is-required {
+  display: inline-flex;
 }
 
 .jh-navbar .jh-nav-drawer-trigger:hover,
@@ -703,7 +731,7 @@
   padding: 0 18px;
   background:
     radial-gradient(1100px 130px at 10% -40%, rgba(92, 145, 255, 0.22), transparent 62%),
-    linear-gradient(100deg, #09162d 0%, #102248 52%, #132b59 100%);
+    linear-gradient(100deg, #182d57 0%, #16284d 52%, #132b59 100%);
   border-bottom: 1px solid rgba(126, 166, 255, 0.16);
 }
 
@@ -998,6 +1026,13 @@
 
   .jh-navbar .nav-item.nav-divider {
     margin: 0 4px;
+  }
+}
+
+@media screen and (max-width: 800px) {
+  /* 小屏使用抽屉菜单，恢复汉堡按钮 */
+  .jh-navbar .jh-nav-drawer-trigger {
+    display: inline-flex;
   }
 }
 

@@ -2,13 +2,13 @@
   <div id="app" :class="{ 'app-embed': isEmbedded }">
     <!-- <ribbon></ribbon> -->
     <template v-if="!isAuthPage">
-      <div v-if="!isEmbedded" ref="topbarRef" class="app-topbar">
+      <div v-if="!isEmbedded" ref="topbarRef" class="app-topbar" :class="{ 'app-with-nav-rail': showNavRail }">
         <div id="app-header">
           <jhi-navbar></jhi-navbar>
         </div>
         <tab-view v-if="authenticated"></tab-view>
       </div>
-      <div class="container-fluid">
+      <div class="container-fluid" :class="{ 'app-with-nav-rail': showNavRail }">
         <div class="card jh-card" :class="{ 'jh-card--no-padding': isDesignPage, 'jh-card--fill': isListPage }">
           <div v-if="noTenant" class="text-center py-5">
             <div style="font-size: 4rem; color: #ddd">🏢</div>
@@ -46,5 +46,16 @@
 /* 嵌入模式：没有顶栏，去掉内容区多余的顶部留白 */
 #app.app-embed .jh-card {
   padding: 0;
+}
+
+/* 桌面端左侧图标导航栏常驻，顶栏与内容区左侧预留图标栏宽度；小屏使用抽屉菜单，不留白。 */
+@media screen and (min-width: 801px) {
+  .app-topbar.app-with-nav-rail {
+    padding-left: 56px;
+  }
+
+  .container-fluid.app-with-nav-rail {
+    padding-left: 56px !important;
+  }
 }
 </style>

@@ -1,12 +1,12 @@
 <template>
   <div class="auth-page">
-    <section class="auth-brand-panel" aria-label="DataY 平台介绍">
+    <section class="auth-brand-panel" aria-label="T-GIS ETL 平台介绍">
       <div class="brand-inner">
         <div class="brand-lockup">
           <img class="brand-logo" :src="logoUrl" alt="" width="38" height="38" />
           <span class="brand-text">
-            <span class="brand-name">Data<span class="brand-y">Y</span></span>
-            <span class="brand-tagline">轻量数据平台</span>
+            <span class="brand-name">T-GIS <span class="brand-y">ETL</span></span>
+            <span class="brand-tagline">数据治理平台</span>
           </span>
         </div>
 

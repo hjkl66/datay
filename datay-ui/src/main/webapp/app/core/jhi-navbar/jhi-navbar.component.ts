@@ -16,6 +16,8 @@ import type AccountService from "@/account/account.service";
 import EntitiesMenu from "@/entities/entities-menu.vue";
 import NotificationBell from "@/core/notification/notification-bell.vue";
 import GlobalSearch from "@/core/jhi-navbar/GlobalSearch.vue";
+import JhNavRail from "@/core/jhi-navbar/jh-nav-rail.vue";
+import type { NavDrawerChild, NavDrawerEntry } from "@/core/jhi-navbar/nav-drawer.model";
 import axios from "axios";
 import { listExtensionAccountMenuItems, listExtensionMenus } from "@/extension/registry";
 import type { MenuContribution, MenuItemContribution } from "@/extension/types";
@@ -23,23 +25,13 @@ import type { MenuContribution, MenuItemContribution } from "@/extension/types";
 import { useStore } from "@/store";
 import TenantSwitchService from "@/account/tenant-switch.service";
 
-interface NavDrawerChild {
-  label: string;
-  route: string;
-}
-
-interface NavDrawerEntry {
-  label: string;
-  route?: string;
-  children?: NavDrawerChild[];
-}
-
 export default defineComponent({
   name: "JhiNavbar",
   components: {
     "entities-menu": EntitiesMenu,
     "notification-bell": NotificationBell,
     "global-search": GlobalSearch,
+    "jh-nav-rail": JhNavRail,
   },
   setup() {
     const { showLogin } = useLoginModal();
@@ -198,6 +190,7 @@ export default defineComponent({
       const entries: NavDrawerEntry[] = [
         {
           label: '数据源',
+          icon: 'database',
           children: [
             { label: '数据源管理', route: '/data-source' },
             { label: '文件管理', route: '/file-management' },
@@ -205,6 +198,7 @@ export default defineComponent({
         },
         {
           label: '数据集成',
+          icon: 'random',
           children: [
             { label: '批量任务', route: '/etl-task' },
             { label: '实时任务', route: '/etl-task-realtime' },
@@ -214,6 +208,7 @@ export default defineComponent({
         },
         {
           label: '数据模型',
+          icon: 'cubes',
           children: [
             { label: '维度建模', route: '/data-model' },
             { label: '指标管理', route: '/metric' },
@@ -222,6 +217,7 @@ export default defineComponent({
         },
         {
           label: '数据开发',
+          icon: 'code',
           children: [
             { label: 'SQL 任务', route: '/sql-job' },
             { label: '任务编排', route: '/dag-job' },
@@ -230,6 +226,7 @@ export default defineComponent({
         },
         {
           label: '任务运维',
+          icon: 'tasks',
           children: [
             { label: '任务实例', route: '/job-instance' },
             { label: '告警中心', route: '/alert-center' },
@@ -238,6 +235,7 @@ export default defineComponent({
         },
         {
           label: '数据资产',
+          icon: 'box-open',
           children: [
             { label: '数据地图', route: '/data-map' },
             { label: '资产目录', route: '/asset-catalog' },
@@ -246,6 +244,7 @@ export default defineComponent({
         },
         {
           label: '数据质量',
+          icon: 'check-circle',
           children: [
             { label: '质量规则', route: '/data-quality/rule' },
             { label: '质量检核', route: '/data-quality/task' },
@@ -255,6 +254,7 @@ export default defineComponent({
         },
         {
           label: '数据应用',
+          icon: 'chart-line',
           children: [
             { label: '智能问数', route: '/metric-ai' },
             { label: 'API 服务', route: '/data-api' },
@@ -280,6 +280,7 @@ export default defineComponent({
       if (availableTenants.value.length > 1) {
         entries.unshift({
           label: '切换租户',
+          icon: 'building',
           children: availableTenants.value.map((tenant: any) => ({
             label: `${tenant.name} (${tenant.code})`,
             route: `tenant:${tenant.id}`,
@@ -293,6 +294,27 @@ export default defineComponent({
     const drawerGroups = computed(() =>
       drawerNavEntries.value.filter(entry => entry.children && entry.children.length > 0),
     );
+
+    // 左侧图标导航栏：收起态只显示图标，高亮当前路由所属的一级菜单。
+    const activeRailRoute = computed(() => router.currentRoute.value.path);
+    const activeRailGroup = computed(() => {
+      const currentPath = activeRailRoute.value;
+      let matched: { label: string; length: number } | null = null;
+      for (const entry of drawerNavEntries.value) {
+        for (const child of entry.children ?? []) {
+          const route = child.route;
+          if (!route || route.startsWith('tenant:')) {
+            continue;
+          }
+          if (currentPath === route || currentPath.startsWith(`${route}/`)) {
+            if (!matched || route.length > matched.length) {
+              matched = { label: entry.label, length: route.length };
+            }
+          }
+        }
+      }
+      return matched?.label;
+    });
 
     const handleDrawerSelect = (index: string) => {
       navDrawerVisible.value = false;
@@ -442,6 +464,8 @@ export default defineComponent({
       pulseDrawerGroup,
       drawerNavEntries,
       drawerGroups,
+      activeRailRoute,
+      activeRailGroup,
       rightPaneRef,
       selectDrawerGroup,
       handleDrawerSelect,

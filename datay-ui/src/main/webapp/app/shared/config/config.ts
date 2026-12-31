@@ -76,6 +76,7 @@ import { faFolder } from "@fortawesome/free-solid-svg-icons/faFolder";
 import { faPen } from "@fortawesome/free-solid-svg-icons/faPen";
 import { faExpand } from "@fortawesome/free-solid-svg-icons/faExpand";
 import { faCompress } from "@fortawesome/free-solid-svg-icons/faCompress";
+import { faPuzzlePiece } from "@fortawesome/free-solid-svg-icons/faPuzzlePiece";
 
 export function initFortAwesome(vue) {
   vue.component("FontAwesomeIcon", FontAwesomeIcon);
@@ -156,5 +157,6 @@ export function initFortAwesome(vue) {
     faPen,
     faExpand,
     faCompress,
+    faPuzzlePiece,
   );
 }

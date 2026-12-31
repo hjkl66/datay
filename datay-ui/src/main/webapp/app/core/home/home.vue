@@ -6,7 +6,7 @@
         <div class="login-prompt-icon">
           <font-awesome-icon icon="database" />
         </div>
-        <h1 class="login-prompt-title">DataY 数据平台</h1>
+        <h1 class="login-prompt-title">T-GIS ETL 数据平台</h1>
         <p class="login-prompt-desc">登录后查看数据资产概览与任务运行情况</p>
         <div class="login-prompt-actions">
           <button class="btn-primary" @click="showLogin()">登录</button>
