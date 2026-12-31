@@ -42,7 +42,7 @@ const openEditor = event => {
 
 const tooltip = computed(() => {
   const capacity = props.data?.queueCapacity;
-  const base = '双击设置连线标签与队列大小';
+  const base = '点击设置连线标签与队列大小';
   return capacity ? `${base}（当前队列大小：${capacity}）` : base;
 });
 
@@ -62,7 +62,7 @@ const deleteEdge = event => {
       :style="{ transform: `translate(-50%, -50%) translate(${pathData[1]}px, ${pathData[2]}px)` }"
       @click.stop
     >
-      <div class="etl-edge-label" :class="{ 'is-empty': !labelText }" :title="tooltip" @dblclick="openEditor">
+      <div class="etl-edge-label" :class="{ 'is-empty': !labelText }" :title="tooltip" @click="openEditor">
         <span v-if="labelText">{{ labelText }}</span>
         <span v-else>＋标签</span>
       </div>

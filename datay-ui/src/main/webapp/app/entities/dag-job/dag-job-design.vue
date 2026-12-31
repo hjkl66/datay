@@ -607,11 +607,12 @@ const saveDagJob = async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
   background: var(--el-bg-color, #fff);
   flex-shrink: 0;
   gap: 12px;
+  border-bottom:1px solid #ddd;
 }
 
 .header-left {

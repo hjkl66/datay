@@ -14,6 +14,8 @@ import { createSyncProgressParser } from '@/shared/job/sync-progress';
 
 import DynamicComponentForm from './dynamic/DynamicComponentForm.vue';
 import EtlTaskAiAssistant from './etl-task-ai-assistant.vue';
+import EtlNodeConfigForm from './EtlNodeConfigForm.vue';
+import EtlNodeDebugPanel from './EtlNodeDebugPanel.vue';
 import { buildAiTaskContext, buildFlowNodes, buildFlowEdges } from './etl-task-ai-spec';
 import { useAlertService } from '@/shared/alert/alert.service';
 import { getEtlConfigComponent } from '@/extension/registry';
@@ -26,13 +28,18 @@ import '@vue-flow/node-resizer/dist/style.css';
 
 const {
   onInit,
+  onNodeDragStart,
   onNodeDragStop,
+  onNodeClick,
+  onNodeDoubleClick,
+  onNodeContextMenu,
+  onPaneClick,
+  onPaneContextMenu,
   onConnect,
   addEdges,
   setViewport,
   toObject,
   addNodes,
-  onNodeDoubleClick,
   getNodes,
   getEdges,
   setEdges,
@@ -226,7 +233,7 @@ for (const [path, module] of Object.entries(configModules)) {
     .split('/')
     .pop()
     .replace(/\.vue$/, '');
-  componentConfigMap[filename.replace(/Config$/, '')] = module.default;
+  componentConfigMap[filename.replace(/Config$/, '')] = markRaw(module.default);
 }
 
 // SqlUnit 组件复用 StreamSqlUnit 的配置界面
@@ -302,6 +309,49 @@ onMounted(async () => {
   fitCanvasView();
 });
 
+onMounted(() => {
+  window.addEventListener('keydown', onEscapeKeydown);
+  window.addEventListener('mousedown', onContextMenuPointerDown, true);
+  window.addEventListener('wheel', onContextMenuWheel, { capture: true, passive: true });
+});
+
+/** 左键点菜单外直接关闭；右键交给 contextmenu 重新打开，实现菜单切换 */
+const onContextMenuPointerDown = event => {
+  if (!contextMenuVisible.value) {
+    return;
+  }
+  if (event.target?.closest?.('.context-menu')) {
+    return;
+  }
+  if (event.button === 0) {
+    closeContextMenu();
+    return;
+  }
+  // 右键：划布区域内会重新打开对应菜单，区域外直接关掉
+  if (!event.target?.closest?.('.canvas-container')) {
+    closeContextMenu();
+  }
+};
+
+const onContextMenuWheel = () => {
+  if (contextMenuVisible.value) {
+    closeContextMenu();
+  }
+};
+
+const onEscapeKeydown = event => {
+  if (event.key !== 'Escape') {
+    return;
+  }
+  if (contextMenuVisible.value) {
+    closeContextMenu();
+    return;
+  }
+  if (drawerVisible.value) {
+    closeNodeDrawer();
+  }
+};
+
 watch(
   () => route.params.eTLTaskId,
   async () => {
@@ -324,14 +374,83 @@ const fitCanvasView = () => {
   }
 };
 
-onNodeDoubleClick(event => {
-  selectedNode.value = event.node;
-  editingNodeLabel.value = event.node.data?.label || '';
+/** 右侧属性面板是否展开（单击节点打开） */
+const drawerVisible = ref(false);
+
+// 属性面板宽度可由左侧边缘拖拽调节，并记住上次宽度
+const PANEL_WIDTH_STORAGE_KEY = 'etl-design-node-panel-width';
+const PANEL_MIN_WIDTH = 300;
+const PANEL_DEFAULT_WIDTH = 340;
+
+const readPanelWidth = () => {
+  try {
+    const saved = Number(window.localStorage.getItem(PANEL_WIDTH_STORAGE_KEY));
+    if (Number.isFinite(saved) && saved >= PANEL_MIN_WIDTH && saved <= 900) {
+      return saved;
+    }
+  } catch {
+    // 忽略本地存储不可用的情况
+  }
+  return PANEL_DEFAULT_WIDTH;
+};
+
+const nodePanelWidth = ref(readPanelWidth());
+
+const startPanelResize = event => {
+  if (!drawerVisible.value) {
+    return;
+  }
+  event.preventDefault();
+  const area = event.currentTarget.closest('.canvas-area');
+  const areaWidth = area ? area.getBoundingClientRect().width : window.innerWidth;
+  // 给画布留出至少 320px，避免面板拉满把画布挤没
+  const maxWidth = Math.max(PANEL_MIN_WIDTH, Math.min(900, Math.round(areaWidth - 320)));
+  const startX = event.clientX;
+  const startWidth = nodePanelWidth.value;
+  const onMove = moveEvent => {
+    const next = startWidth - (moveEvent.clientX - startX);
+    nodePanelWidth.value = Math.min(maxWidth, Math.max(PANEL_MIN_WIDTH, Math.round(next)));
+  };
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+    try {
+      window.localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(nodePanelWidth.value));
+    } catch {
+      // 忽略本地存储不可用的情况
+    }
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+};
+
+// 双击节点会先触发一次 click，这里用短延时消抖，避免先开属性面板又立刻弹弹窗
+const NODE_CLICK_DELAY = 220;
+let nodeClickTimer = null;
+let nodeDragInProgress = false;
+
+const clearNodeClickTimer = () => {
+  if (nodeClickTimer) {
+    clearTimeout(nodeClickTimer);
+    nodeClickTimer = null;
+  }
+};
+
+/**
+ * 打开节点配置。mode = 'drawer'（单击，右侧属性面板）| 'modal'（双击，弹窗），
+ * 两种入口共用同一套表单与保存逻辑，且互斥，保证表单实例唯一。
+ */
+const openNodeConfig = (node, mode = 'drawer') => {
+  if (!node) {
+    return;
+  }
+  selectedNode.value = node;
+  editingNodeLabel.value = node.data?.label || '';
   currentSavedConfig.value = null;
   activeConfigTab.value = 'config';
-  nodeParallelism.value = Number(event.node.data?.config?.parallelism) || 1;
+  nodeParallelism.value = Number(node.data?.config?.parallelism) || 1;
   debugError.value = '';
-  const componentType = event.node.data.type;
+  const componentType = node.data.type;
   const componentMeta = etlComponents.value.find(item => item.code === componentType);
   selectedComponentMeta.value = componentMeta || null;
   if (componentMeta?.fields?.length) {
@@ -339,15 +458,128 @@ onNodeDoubleClick(event => {
     selectedConfigComponent.value = markRaw(DynamicComponentForm);
   } else {
     selectedFields.value = [];
-    selectedConfigComponent.value = getEtlConfigComponent(componentType) ?? componentConfigMap[componentType];
+    const resolvedComponent = getEtlConfigComponent(componentType) ?? componentConfigMap[componentType];
+    selectedConfigComponent.value = resolvedComponent ? markRaw(resolvedComponent) : null;
   }
 
   if (!selectedConfigComponent.value) {
     console.warn(`未找到 ${componentType} 对应的配置组件`);
     return;
   }
-  configEntity.value.show();
-  showConfigModal.value = true;
+  if (mode === 'modal') {
+    drawerVisible.value = false;
+    configEntity.value.show();
+    showConfigModal.value = true;
+  } else {
+    closeConfigModal();
+    drawerVisible.value = true;
+  }
+};
+
+onNodeClick(event => {
+  if (nodeDragInProgress) {
+    return;
+  }
+  clearNodeClickTimer();
+  const node = event.node;
+  nodeClickTimer = setTimeout(() => {
+    nodeClickTimer = null;
+    openNodeConfig(node, 'drawer');
+  }, NODE_CLICK_DELAY);
+});
+
+onNodeDoubleClick(event => {
+  clearNodeClickTimer();
+  openNodeConfig(event.node, 'modal');
+});
+
+// ---------------- 右键菜单 ----------------
+
+const CONTEXT_MENU_WIDTH = 168;
+const CONTEXT_MENU_HEIGHT = 150;
+
+const contextMenuVisible = ref(false);
+const contextMenuX = ref(0);
+const contextMenuY = ref(0);
+const contextMenuNode = ref(null);
+const debugDockRef = ref(null);
+
+const openContextMenu = (event, node) => {
+  if (!event) {
+    return;
+  }
+  event.preventDefault?.();
+  const height = node ? CONTEXT_MENU_HEIGHT : 96;
+  contextMenuX.value = Math.max(8, Math.min(event.clientX, window.innerWidth - CONTEXT_MENU_WIDTH - 8));
+  contextMenuY.value = Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8));
+  contextMenuNode.value = node || null;
+  contextMenuVisible.value = true;
+};
+
+const closeContextMenu = () => {
+  contextMenuVisible.value = false;
+  contextMenuNode.value = null;
+};
+
+/** 画布空白处右键：pane 自身会 stopPropagation，只能靠 vue-flow 的钩子接 */
+onNodeContextMenu(({ event, node }) => {
+  clearNodeClickTimer();
+  openContextMenu(event, node);
+});
+
+onPaneContextMenu(payload => {
+  // 节点右键会开启节点菜单，这里只在确实没有节点时开画布菜单
+  const event = payload?.event || payload;
+  if (!event) {
+    return;
+  }
+  openContextMenu(event, null);
+});
+
+const contextMenuOpenNodeProps = () => {
+  const node = contextMenuNode.value;
+  closeContextMenu();
+  if (node) {
+    openNodeConfig(node, 'modal');
+  }
+};
+
+const contextMenuRunNodeDebug = async () => {
+  const node = contextMenuNode.value;
+  closeContextMenu();
+  if (!node) {
+    return;
+  }
+  selectedNode.value = node;
+  debugDockRef.value?.expand();
+  await runDebug(node.id);
+};
+
+const contextMenuDeleteNode = () => {
+  const node = contextMenuNode.value;
+  closeContextMenu();
+  if (node) {
+    deleteNode(node.id);
+  }
+};
+
+const contextMenuRunTask = () => {
+  closeContextMenu();
+  runTask();
+};
+
+const contextMenuSaveTask = () => {
+  closeContextMenu();
+  saveTask();
+};
+
+onNodeDragStart(() => {
+  nodeDragInProgress = true;
+});
+
+// 点击画布空白处只收起属性面板，保留调试面板的展示内容
+onPaneClick(() => {
+  closeNodeDrawer();
 });
 
 const isApplyingConfig = ref(false);
@@ -377,8 +609,26 @@ const handleComponentSave = config => {
     appliedConfigForDebug = true;
     return;
   }
-  configEntity.value.hide();
-  showConfigModal.value = false;
+  // 属性面板：「应用」只回写配置并保持面板打开（关闭由面板右上角完成），弹窗则保存后关闭
+  if (drawerVisible.value) {
+    alertService.showSuccess('配置已应用');
+    return;
+  }
+  closeNodePanel();
+};
+
+/** 属性面板里回车确认节点名称时，仅同步名称，不动配置 */
+const applyNodeLabelFromDrawer = () => {
+  const node = selectedNode.value;
+  const label = (editingNodeLabel.value || '').trim();
+  if (!node || !label) {
+    return;
+  }
+  const target = nodes.value.find(item => item.id === node.id);
+  if (target) {
+    target.data.label = label;
+  }
+  node.data.label = label;
 };
 
 const saveNodeConfig = config => {
@@ -404,6 +654,10 @@ const saveNodeConfigWithLabel = (config, label) => {
 
 onNodeDragStop(({ event, nodes, node }) => {
   console.log('Node Drag Stop', { event, nodes, node });
+  // 拖拽结束后浏览器仍会派发一次 click，短暂屏蔽，避免误开属性面板
+  setTimeout(() => {
+    nodeDragInProgress = false;
+  }, 150);
 });
 
 onConnect(connection => {
@@ -442,6 +696,24 @@ function toggleDarkMode() {
 const closeConfigModal = () => {
   configEntity.value.hide();
   showConfigModal.value = false;
+};
+
+const closeNodeDrawer = () => {
+  drawerVisible.value = false;
+};
+
+/** 弹窗受控回调：关闭（含右上角 X）时同步状态，避免表单实例残留 */
+const onConfigModalVisible = value => {
+  showConfigModal.value = value;
+  if (value) {
+    drawerVisible.value = false;
+  }
+};
+
+/** 弹窗与属性面板互斥，保存/取消时一起收起 */
+const closeNodePanel = () => {
+  closeConfigModal();
+  closeNodeDrawer();
 };
 
 const onDragStart = (event, component) => {
@@ -483,10 +755,17 @@ const onDragOver = event => {
   event.preventDefault();
 };
 
-const configComponentRef = ref(null);
+const modalConfigRef = ref(null);
+const drawerConfigRef = ref(null);
+
+// 弹窗与属性面板互斥，取当前展开的那一个表单实例
+const activeConfigRef = computed(() => {
+  const target = showConfigModal.value ? modalConfigRef.value : drawerVisible.value ? drawerConfigRef.value : null;
+  return Array.isArray(target) ? target[0] : target;
+});
 
 const handleConfigSave = async () => {
-  const componentInstance = configComponentRef.value;
+  const componentInstance = activeConfigRef.value;
   if (componentInstance && typeof componentInstance.saveConfig === 'function') {
     await componentInstance.saveConfig();
   } else {
@@ -848,7 +1127,7 @@ const applyConfigAndRunDebug = async () => {
     return;
   }
   const nodeId = selectedNode.value && selectedNode.value.id;
-  const instance = configComponentRef.value;
+  const instance = activeConfigRef.value;
   if (instance && typeof instance.saveConfig === 'function') {
     isApplyingConfig.value = true;
     appliedConfigForDebug = false;
@@ -866,6 +1145,15 @@ const applyConfigAndRunDebug = async () => {
     }
   }
   await runDebug(nodeId);
+};
+
+/**
+ * 调试完成后清空数据
+ */
+const clearDebugResults = () => {
+  debugResults.value = {};
+  debugError.value = '';
+  debugElapsed.value = 0;
 };
 
 const previewBlocks = computed(() => {
@@ -902,7 +1190,7 @@ const formatPreviewCell = value => {
   if (typeof value === 'object') {
     try {
       return JSON.stringify(value);
-    } catch (e) {
+    } catch {
       return String(value);
     }
   }
@@ -1186,6 +1474,10 @@ const runTask = async () => {
 
 onUnmounted(() => {
   stopLogAutoRefresh();
+  window.removeEventListener('keydown', onEscapeKeydown);
+  window.removeEventListener('mousedown', onContextMenuPointerDown, true);
+  window.removeEventListener('wheel', onContextMenuWheel, true);
+  clearNodeClickTimer();
 });
 
 const applyAiSpec = async rawSpec => {
@@ -1271,13 +1563,20 @@ const cancelTask = () => {
         </div>
       </div>
       <div class="header-actions">
-        <el-button @click="aiPanelVisible = true">
+        <el-button @click="aiPanelVisible = true" size="small">
           <span>AI 设计</span>
         </el-button>
-        <el-button v-if="!isRealtimeTask && !isCreateMode" type="success" :loading="runningTask" data-cy="entityRunButton" @click="runTask">
+        <el-button
+          v-if="!isRealtimeTask && !isCreateMode"
+          type="success"
+          :loading="runningTask"
+          data-cy="entityRunButton"
+          @click="runTask"
+          size="small"
+        >
           <span>立即执行</span>
         </el-button>
-        <el-button type="primary" @click="saveTask">
+        <el-button type="primary" @click="saveTask" size="small">
           <span>保存</span>
         </el-button>
       </div>
@@ -1309,22 +1608,86 @@ const cancelTask = () => {
           </div>
         </div>
       </div>
-      <div class="canvas-container" @drop="onDrop" @dragover="onDragOver">
-        <VueFlow
-          ref="flow"
-          v-model:nodes="nodes"
-          v-model:edges="edges"
-          :node-types="nodeTypes"
-          :edge-types="edgeTypes"
-          :class="{ dark }"
-          class="basic-flow full-height-vueflow"
-          :default-viewport="{ zoom: 1.5 }"
-          :min-zoom="0.2"
-          :max-zoom="1.2"
-        >
-          <Background pattern-color="#aaa" :gap="16" />
-          <MiniMap />
-        </VueFlow>
+      <div class="canvas-area">
+        <div class="canvas-column">
+          <div class="canvas-container" @drop="onDrop" @dragover="onDragOver">
+            <VueFlow
+              ref="flow"
+              v-model:nodes="nodes"
+              v-model:edges="edges"
+              :node-types="nodeTypes"
+              :edge-types="edgeTypes"
+              :class="{ dark }"
+              class="basic-flow full-height-vueflow"
+              :default-viewport="{ zoom: 1.5 }"
+              :min-zoom="0.2"
+              :max-zoom="1.2"
+            >
+              <Background pattern-color="#aaa" :gap="16" />
+              <MiniMap />
+            </VueFlow>
+          </div>
+          <EtlNodeDebugPanel
+            ref="debugDockRef"
+            :blocks="previewBlocks"
+            :running="debugRunning"
+            :error="debugError"
+            :elapsed="debugElapsed"
+            :has-results="hasDebugResults"
+            :node-label="selectedNode?.data?.label || ''"
+            :has-node="!!selectedNode"
+            @run="applyConfigAndRunDebug"
+            @clear="clearDebugResults"
+          />
+        </div>
+        <!-- 单击节点：右侧全高属性面板（双击仍打开弹窗，两者互斥） -->
+        <aside v-if="drawerVisible && selectedNode" class="node-panel" :style="{ width: `${nodePanelWidth}px` }">
+          <div class="node-panel-resizer" title="拖拽调整宽度" @mousedown="startPanelResize"></div>
+          <div class="node-panel-header">
+            <div class="node-panel-title">
+              <span class="node-panel-component">{{ selectedComponentMeta?.name || selectedNode?.data?.type || '节点' }}</span>
+              <span class="node-panel-code">{{ selectedNode?.data?.type }}</span>
+            </div>
+            <el-tooltip content="收起面板（Esc）" placement="bottom" :show-after="150">
+              <el-button text circle size="small" class="node-panel-collapse" aria-label="收起面板" @click="closeNodeDrawer">
+                <font-awesome-icon icon="chevron-right" />
+              </el-button>
+            </el-tooltip>
+          </div>
+          <div class="node-panel-body">
+            <div class="node-panel-field">
+              <label class="node-panel-label">节点名称</label>
+              <el-input
+                v-model="editingNodeLabel"
+                placeholder="请输入节点名称"
+                clearable
+                @keyup.enter="applyNodeLabelFromDrawer"
+                @blur="applyNodeLabelFromDrawer"
+              />
+            </div>
+            <div class="node-panel-section-title">配置</div>
+            <EtlNodeConfigForm
+              ref="drawerConfigRef"
+              :node="selectedNode"
+              :config-component="selectedConfigComponent"
+              :fields="selectedFields"
+              :component="selectedComponentMeta"
+              @save="handleComponentSave"
+            />
+            <div class="node-panel-section-title">更多设置</div>
+            <el-form label-position="top" class="parallelism-form">
+              <el-form-item label="并发数（parallelism）">
+                <el-input-number v-model="nodeParallelism" :min="1" :max="1000" :step="1" controls-position="right" />
+                <small class="form-text text-muted">
+                  组件的并发线程数，默认为 1；数值越大写入/处理吞吐越高，请根据数据源承载能力设置。
+                </small>
+              </el-form-item>
+            </el-form>
+          </div>
+          <div class="node-panel-footer">
+            <el-button type="primary" size="small" @click="handleConfigSave">应用</el-button>
+          </div>
+        </aside>
       </div>
     </div>
     <EtlTaskAiAssistant
@@ -1334,7 +1697,14 @@ const cancelTask = () => {
       @close="aiPanelVisible = false"
       @apply="applyAiSpec"
     />
-    <app-modal ref="configEntity" id="configEntity" class="config-modal" size="xl">
+    <app-modal
+      ref="configEntity"
+      id="configEntity"
+      class="config-modal"
+      size="xl"
+      :model-value="showConfigModal"
+      @update:model-value="onConfigModalVisible"
+    >
       <template #modal-title>
         <div class="config-modal-title">
           <span class="config-modal-title-label">节点名称: </span>
@@ -1356,14 +1726,14 @@ const cancelTask = () => {
           <div class="config-tab-item" :class="{ active: activeConfigTab === 'debug' }" @click="activeConfigTab = 'debug'">调试</div>
         </div>
         <div v-show="activeConfigTab === 'config'" class="config-tab-panel">
-          <component
-            :is="selectedConfigComponent"
-            :key="selectedNode ? selectedNode.id : 'empty'"
+          <EtlNodeConfigForm
+            v-if="showConfigModal"
+            ref="modalConfigRef"
             :node="selectedNode"
+            :config-component="selectedConfigComponent"
             :fields="selectedFields"
             :component="selectedComponentMeta"
             @save="handleComponentSave"
-            ref="configComponentRef"
           />
         </div>
         <div v-show="activeConfigTab === 'parallelism'" class="config-tab-panel">
@@ -1524,6 +1894,40 @@ const cancelTask = () => {
         </div>
       </template>
     </app-modal>
+
+    <!-- 右键菜单：节点 / 空白画布 -->
+    <template v-if="contextMenuVisible">
+      <div class="context-menu" :style="{ left: `${contextMenuX}px`, top: `${contextMenuY}px` }">
+        <template v-if="contextMenuNode">
+          <div class="context-menu-title" :title="contextMenuNode.data?.label">
+            {{ contextMenuNode.data?.label || '节点' }}
+          </div>
+          <div class="context-menu-item" @click="contextMenuOpenNodeProps">
+            <font-awesome-icon icon="pen" />
+            <span>节点属性</span>
+          </div>
+          <div class="context-menu-item" @click="contextMenuRunNodeDebug">
+            <font-awesome-icon icon="play" />
+            <span>运行调试</span>
+          </div>
+          <div class="context-menu-divider"></div>
+          <div class="context-menu-item is-danger" @click="contextMenuDeleteNode">
+            <font-awesome-icon icon="trash" />
+            <span>删除节点</span>
+          </div>
+        </template>
+        <template v-else>
+          <div v-if="!isRealtimeTask && !isCreateMode" class="context-menu-item" @click="contextMenuRunTask">
+            <font-awesome-icon icon="bolt" />
+            <span>立即执行</span>
+          </div>
+          <div class="context-menu-item" @click="contextMenuSaveTask">
+            <font-awesome-icon icon="save" />
+            <span>保存</span>
+          </div>
+        </template>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -1539,10 +1943,11 @@ const cancelTask = () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
   background: var(--el-bg-color, #fff);
   flex-shrink: 0;
+  border-bottom: 1px solid #ddd;
 }
 
 .header-left {
@@ -1782,10 +2187,151 @@ const cancelTask = () => {
   box-shadow: 0 2px 8px rgba(64, 158, 255, 0.15);
 }
 
+.canvas-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+/* 画布 + 底部调试面板 */
+.canvas-column {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .canvas-container {
   flex: 1;
+  min-width: 0;
   position: relative;
   overflow: hidden;
+}
+
+/* 单击节点展开的右侧属性面板（宽度可拖拽调节） */
+.node-panel {
+  position: relative;
+  width: 340px;
+  max-width: 70%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--el-bg-color, #fff);
+  border-left: 1px solid var(--el-border-color-light);
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.04);
+}
+
+.node-panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.node-panel-resizer:hover {
+  background: var(--el-color-primary-light-7);
+}
+
+.node-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  flex-shrink: 0;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
+}
+
+.node-panel-collapse {
+  padding: 4px 6px;
+  color: var(--el-text-color-regular);
+}
+
+.node-panel-collapse:hover {
+  color: var(--el-color-primary);
+}
+
+.node-panel-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.node-panel-component {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-panel-code {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  font-family: Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.node-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  scrollbar-gutter: stable;
+}
+
+/* 属性面板已有自己的保存/取消，隐藏各配置组件自带的表单按钮，避免两套按钮 */
+.node-panel-body :deep(.form-actions) {
+  display: none;
+}
+
+.node-panel-field {
+  margin-bottom: 10px;
+}
+
+.node-panel-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-regular);
+}
+
+.node-panel-section-title {
+  margin: 14px 0 8px;
+  padding-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  border-bottom: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
+}
+
+.node-panel-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  background: var(--el-bg-color, #fff);
+  border-top: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
+}
+
+.node-panel-footer :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .full-height-vueflow {
@@ -1816,13 +2362,6 @@ const cancelTask = () => {
 .cron-preview-value {
   color: var(--el-color-primary);
   font-family: Menlo, Monaco, Consolas, monospace;
-}
-
-.debug-tab-hint {
-  flex: 1;
-  min-width: 260px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
 }
 
 .config-modal-body {
@@ -1891,10 +2430,22 @@ const cancelTask = () => {
   margin-bottom: 8px;
 }
 
+.debug-tab-hint {
+  flex: 1;
+  min-width: 260px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
 .debug-tab-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.debug-tab-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .debug-tab-status {
@@ -2054,5 +2605,65 @@ const cancelTask = () => {
   color: var(--el-text-color-secondary);
   background-color: var(--el-fill-color-lighter);
   border-radius: 4px;
+}
+
+/* 画布右键菜单 */
+.context-menu {
+  position: fixed;
+  z-index: 3001;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--el-bg-color-overlay, #fff);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
+}
+
+.context-menu-title {
+  padding: 4px 10px 6px;
+  margin-bottom: 4px;
+  max-width: 220px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  border-bottom: 1px solid var(--el-border-color-lighter, var(--el-border-color-light));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.context-menu-item:hover {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.context-menu-item.is-danger:hover {
+  background-color: var(--el-color-danger-light-9);
+  color: var(--el-color-danger);
+}
+
+.context-menu-item :deep(svg) {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.context-menu-divider {
+  height: 1px;
+  margin: 4px 0;
+  background-color: var(--el-border-color-lighter, var(--el-border-color-light));
 }
 </style>
